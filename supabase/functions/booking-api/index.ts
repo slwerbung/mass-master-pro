@@ -244,32 +244,37 @@ async function aufloeseProjekt(db: DB, z: ProjektZiel, s: Settings) {
     const nr = z.projectNr.trim().replace(/[%_]/g, "");
     if (!nr) return null;
 
-    // HERO liefert als `display_id` die REINE Zahl ("1744"), unsere Nummer
-    // heisst "WER-1744" und traegt oft noch einen Zusatz ("WER-1744 Banner").
-    // Deshalb vier Versuche, von genau nach grob.
-    const muster = /^\d+$/.test(nr)
-      ? [{ art: "eq", wert: nr }, { art: "like", wert: `%-${nr}` }, { art: "like", wert: `%-${nr} %` }]
-      : [{ art: "eq", wert: nr }, { art: "like", wert: `${nr} %` }];
-    for (const m of muster) {
-      const frage = db.from("projects").select(spalten);
-      const { data } = m.art === "eq"
-        ? await frage.eq("project_number", m.wert).limit(1)
-        : await frage.ilike("project_number", m.wert).limit(1);
-      if (data && data.length > 0) return ausZeile(data[0]);
-    }
-
-    // Nicht bei uns: dann in HERO nachsehen. Das ist der Normalfall, denn eine
-    // Terminmail geht meist raus, bevor zu dem Projekt in Captfix etwas
-    // existiert.
+    // Zuerst HERO fragen: dort ist die Nummer eindeutig. Die lokale Suche
+    // ueber "endet auf -<nr>" traf sonst fremde Projekte (z. B. ein Kennzeichen
+    // wie "WN-RM-2002") und bei doppelten Zeilen auch solche ohne HERO-ID.
     if (s.heroApiKey) {
       const hero = await heroProjectByNumber(s.heroApiKey, nr);
       if (hero) {
+        const { data: lokal } = await db.from("projects").select(spalten)
+          .eq("custom_fields->>__hero_project_id", String(hero.id)).limit(1);
+        if (lokal && lokal.length > 0) return ausZeile(lokal[0]);
         return {
           id: null as string | null,
           projectNumber: hero.projectNumber,
           customerName: "",
           heroProjectId: hero.id,
         };
+      }
+    }
+
+    // Notloesung, falls HERO nicht antwortet oder die Nummer nicht kennt.
+    // Nur unsere WER-Nummern, Zeilen mit HERO-ID bevorzugt.
+    const muster = /^\d+$/.test(nr)
+      ? [{ art: "eq", wert: nr }, { art: "like", wert: `WER-${nr}` }, { art: "like", wert: `WER-${nr} %` }]
+      : [{ art: "eq", wert: nr }, { art: "like", wert: `${nr} %` }];
+    for (const m of muster) {
+      const frage = db.from("projects").select(spalten);
+      const { data } = m.art === "eq"
+        ? await frage.eq("project_number", m.wert).limit(10)
+        : await frage.ilike("project_number", m.wert).limit(10);
+      if (data && data.length > 0) {
+        const zeilen = data.map(ausZeile);
+        return zeilen.find((r: any) => r.heroProjectId) ?? zeilen[0];
       }
     }
     return null;
