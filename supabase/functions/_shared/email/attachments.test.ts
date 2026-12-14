@@ -14,12 +14,16 @@ describe("buildUploadItems", () => {
       ["1", "layouts", 1], ["2", "layouts", 1], ["3", "aufmasse", 2], ["4", "druckdaten", 3], ["5", "fahrzeugdaten", 4], ["6", "allgemein", 5],
     ]);
   });
-  it("ueberspringt Ignoriertes, Ungespeichertes, schon Hochgeladenes und Rechnungen", () => {
+  it("ueberspringt Ignoriertes, Uebergrosses, schon Hochgeladenes und Rechnungen", () => {
     const items = buildUploadItems([
-      a({ id: "1", is_ignored: true }), a({ id: "2", storage_path: null }), a({ id: "3", hero_uploaded_at: "2026-01-01" }),
+      a({ id: "1", is_ignored: true }), a({ id: "2", storage_path: null, size: 16 * 1024 * 1024 }), a({ id: "3", hero_uploaded_at: "2026-01-01" }),
       a({ id: "4", role: "rechnung" }), a({ id: "5" }),
     ], dt);
     expect(items.map((i) => i.attachmentId)).toEqual(["5"]);
+  });
+  it("bietet auch Anhaenge an, die aus dem Zwischenspeicher entfernt wurden (kommen bei Bedarf aus dem Postfach)", () => {
+    const items = buildUploadItems([a({ id: "1", storage_path: null }), a({ id: "2", storage_path: null, size: 16 * 1024 * 1024 })], dt);
+    expect(items.map((i) => i.attachmentId)).toEqual(["1"]);
   });
   it("Rolle unbekannt/leer -> Allgemein; ohne konfigurierten Typ kein Vorschlag", () => {
     expect(buildUploadItems([a({ role: null })], dt)[0].docKey).toBe("allgemein");

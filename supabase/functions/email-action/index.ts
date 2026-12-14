@@ -19,6 +19,7 @@ import { getConfig } from "../_shared/email/config.ts";
 import * as H from "../_shared/email/hero.ts";
 import { actionStore } from "../_shared/email/store.ts";
 import { storageDownloader } from "../_shared/email/uploader.ts";
+import { ensureAttachments } from "../_shared/email/attachmentsReload.ts";
 import { buildLlmDeps } from "../_shared/email/config.ts";
 import { offerSuggester } from "../_shared/email/offerWiring.ts";
 import { confirmationSuggester } from "../_shared/email/confirmationWiring.ts";
@@ -230,7 +231,7 @@ Deno.serve(async (req) => {
       suggestionId = ins.data.id;
       body.decision = "accept";
     }
-    const deps = { hero, store: actionStore(sb), files: { download: storageDownloader(sb) }, offers: await offersFor(sb, key), config: { steps: heroCfg.steps ?? {}, offerTypeId: heroCfg.offer_document_type_id ?? null, confirmationTypeId: heroCfg.confirmation_document_type_id ?? null, documentTypeIds: Object.values(heroCfg.document_types ?? {}).map(Number).filter((n) => Number.isFinite(n) && n > 0), stepIds, projectTypeId: heroCfg.project_type_id ?? null, startStepId: heroCfg.start_step_id ?? null, gewerke } };
+    const deps = { hero, store: actionStore(sb), files: { download: storageDownloader(sb), ensure: (messageId: string, ids: string[]) => ensureAttachments(sb, messageId, ids) }, offers: await offersFor(sb, key), config: { steps: heroCfg.steps ?? {}, offerTypeId: heroCfg.offer_document_type_id ?? null, confirmationTypeId: heroCfg.confirmation_document_type_id ?? null, documentTypeIds: Object.values(heroCfg.document_types ?? {}).map(Number).filter((n) => Number.isFinite(n) && n > 0), stepIds, projectTypeId: heroCfg.project_type_id ?? null, startStepId: heroCfg.start_step_id ?? null, gewerke } };
 
     if (body.action === "instruct_plan" || body.action === "instruct_run") {
       const text = String(body.text || "").trim().slice(0, 1000);
@@ -255,7 +256,7 @@ Deno.serve(async (req) => {
         ctx.ops = { contacts, steps: heroSteps, sender: String(m.from_addr || "") };
         // Anhaenge: wie viele gespeichert sind und welche Dropbox-Unterordner die Projektvorlage hat.
         const [{ count: attCount }, dbx] = await Promise.all([
-          sb.from("email_attachments").select("id", { count: "exact", head: true }).eq("message_id", m.id).eq("is_ignored", false).not("storage_path", "is", null),
+          sb.from("email_attachments").select("id", { count: "exact", head: true }).eq("message_id", m.id).eq("is_ignored", false).lte("size", 15 * 1024 * 1024),
           loadDropboxSettings(sb).catch(() => null),
         ]);
         ctx.attachmentCount = attCount ?? 0;
@@ -334,7 +335,7 @@ Deno.serve(async (req) => {
         },
         // Anhaenge in den Dropbox-Projektordner: nur hinzufuegen (dropboxSave), Unterordner aus der Vorlage.
         async saveToDropbox(subfolder) {
-          const { data: atts } = await sb.from("email_attachments").select("id").eq("message_id", m.id).eq("is_ignored", false).not("storage_path", "is", null);
+          const { data: atts } = await sb.from("email_attachments").select("id").eq("message_id", m.id).eq("is_ignored", false).lte("size", 15 * 1024 * 1024);
           if (!atts?.length) throw new Error("die Mail hat keine gespeicherten Anhänge");
           const r = await dropboxSave(sb, key, m.id, atts.map((a: any) => a.id), subfolder);
           return `${r.files.length} Datei(en) in der Dropbox abgelegt: ${r.folder}${r.created ? " (Projektordner neu angelegt)" : ""}`;

@@ -3,6 +3,7 @@
 import { dbxEnsureTree, dbxListFolders, getDropboxAccessToken, loadDropboxSettings } from "../dropbox.ts";
 import * as H from "./hero.ts";
 import { storageDownloader } from "./uploader.ts";
+import { ensureAttachments } from "./attachmentsReload.ts";
 import { dropboxApiArg, findProjectFolder, saveToProjectFolder, type DropboxApi, type DropboxProject } from "./dropboxSave.ts";
 
 const MAX_FILES = 20;
@@ -66,6 +67,7 @@ export async function dropboxSave(sb: any, key: string | null, messageId: string
   const ids = [...new Set(attachmentIds.map(String))].slice(0, MAX_FILES);
   if (!ids.length) throw new Error("Keine Datei gewählt.");
   const { m, settings, token, project } = await context(sb, key, messageId);
+  await ensureAttachments(sb, m.id, ids);
   const { data: atts } = await sb.from("email_attachments").select("id, filename, storage_path").eq("message_id", m.id).in("id", ids);
   const rows = (atts || []).filter((a: any) => a.storage_path);
   if (rows.length !== ids.length) throw new Error("Mindestens eine Datei ließ sich nicht aus dem Postfach holen (über 15 MB oder die Mail liegt nicht mehr im Postfach).");

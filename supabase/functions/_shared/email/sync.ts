@@ -17,6 +17,11 @@ export const SYNC_LIMIT = 15;
 /** Nach dieser Zeit hoert ein Lauf auf; der Rest folgt im naechsten (Edge-Limit: 150 s). */
 export const SYNC_BUDGET_MS = 100_000;
 export const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
+/**
+ * Nur Anhaenge bis zu dieser Groesse legt der Abruf in den Speicher. Groessere bleiben im Postfach und werden bei Bedarf geholt
+ * (`attachmentsReload.ts`). Der Speicher ist begrenzt: 76 % der Bytes kamen von wenigen Dateien ueber 2 MB.
+ */
+export const CACHE_ATTACHMENT_BYTES = 1024 * 1024;
 
 export interface AccountRow {
   id: string;
@@ -250,7 +255,7 @@ async function storeOne(
     // Ausgeblendet heisst nur „nicht in der Liste“ – gespeichert wird jede Datei, damit man sie spaeter noch bekommt.
     const ignored = isIgnorableAttachment(a);
     let path: string | null = null;
-    if (a.content && a.size <= MAX_ATTACHMENT_BYTES) {
+    if (a.content && a.size <= CACHE_ATTACHMENT_BYTES) {
       path = `${acc.id}/${row.id}/${n}-${storageKeyName(a.filename)}`;
       try {
         await d.store.uploadAttachment(path, a.content, a.mime);
@@ -273,7 +278,7 @@ async function storeOne(
   for (const ref of raw.parts ?? []) {
     n++;
     let content: Uint8Array | null = null;
-    if (ref.size <= MAX_ATTACHMENT_BYTES && d.imap.fetchPart) {
+    if (ref.size <= CACHE_ATTACHMENT_BYTES && d.imap.fetchPart) {
       try {
         content = await d.imap.fetchPart(folder, raw.uid, ref);
       } catch (e) {
