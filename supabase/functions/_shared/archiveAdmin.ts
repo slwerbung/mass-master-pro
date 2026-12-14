@@ -1,6 +1,7 @@
 // Spec E: Admin-Aktionen „Archiv & Speicher“ (aus admin-manage). Schreibt NUR app_config.archive_settings
 // (kein generischer app_config-Write) und löscht verwaiste Dateien nur auf ausdrücklichen Klick.
 import { compactionDue, DEFAULT_ARCHIVE_SETTINGS, mergeArchiveSettings, printPurgeDue, validateArchiveSettings } from "./archive.ts";
+import { createFileStore } from "./fileStore.ts";
 
 type Json = (data: unknown, status?: number) => Response;
 const BUCKET = "project-files";
@@ -105,8 +106,8 @@ export async function handleArchiveAction(sb: any, action: string, params: any, 
       let deleted = 0, bytes = 0;
       for (let i = 0; i < victims.length; i += 100) {
         const chunk = victims.slice(i, i + 100);
-        const { error: rmErr } = await sb.storage.from(BUCKET).remove(chunk.map((o) => o.name));
-        if (rmErr) return json({ error: rmErr.message, deleted, bytes }, 500);
+        try { await createFileStore(sb).remove(chunk.map((o) => o.name)); }
+        catch (e) { return json({ error: String((e as Error).message || e), deleted, bytes }, 500); }
         await sb.from("storage_compaction_log").insert(chunk.map((o) => ({
           project_id: null, storage_path: o.name, action: "delete_orphan", bytes_before: Number(o.size) || 0, bytes_after: 0, dry_run: false,
         })));

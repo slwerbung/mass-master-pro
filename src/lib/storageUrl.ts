@@ -10,6 +10,7 @@
 // zusaetzlicher Netzwerkaufruf.
 
 import { supabase } from "@/integrations/supabase/client";
+import { projectFiles } from "@/lib/projectFiles";
 
 const BUCKET = "project-files";
 export const DEFAULT_TTL_SECONDS = 3600;
@@ -42,7 +43,7 @@ export async function signedFileUrl(
   const cached = fromCache(path);
   if (cached) return cached;
 
-  const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(path, expiresIn);
+  const { data, error } = await projectFiles.createSignedUrl(path, expiresIn);
   if (error || !data?.signedUrl) return null;
   cache.set(path, { url: data.signedUrl, reuseUntil: Date.now() + reuseWindowMs(expiresIn) });
   return data.signedUrl;
@@ -66,7 +67,7 @@ export async function signedFileUrls(
   }
   if (missing.length === 0) return out;
 
-  const { data, error } = await supabase.storage.from(BUCKET).createSignedUrls(missing, expiresIn);
+  const { data, error } = await projectFiles.createSignedUrls(missing, expiresIn);
   if (error || !data) return out;
 
   for (const row of data) {

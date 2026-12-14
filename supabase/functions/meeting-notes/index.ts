@@ -15,6 +15,7 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { getSessionSecret, verifySessionToken } from "../_shared/session.ts";
+import { createFileStore } from "../_shared/fileStore.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -356,10 +357,10 @@ Deno.serve(async (req) => {
       }
 
       // Download the uploaded audio.
-      const { data: audio, error: dlErr } = await supabase.storage.from("project-files").download(audioPath);
-      if (dlErr || !audio) return json({ error: "Audio konnte nicht geladen werden: " + (dlErr?.message || "unbekannt") }, 404);
+      const audio = await createFileStore(supabase).download(audioPath);
+      if (!audio) return json({ error: "Audio konnte nicht geladen werden: nicht gefunden" }, 404);
       if (audio.size > 25 * 1024 * 1024) {
-        await supabase.storage.from("project-files").remove([audioPath]).catch(() => {});
+        await createFileStore(supabase).remove([audioPath]).catch(() => {});
         return json({ error: "Aufnahme zu groß (max. 25 MB). Bitte kürzer aufnehmen." }, 400);
       }
 
@@ -368,11 +369,11 @@ Deno.serve(async (req) => {
       try {
         transcript = await transcribe(provider, audio, filename);
       } catch (e: any) {
-        await supabase.storage.from("project-files").remove([audioPath]).catch(() => {});
+        await createFileStore(supabase).remove([audioPath]).catch(() => {});
         return json({ error: e.message || "Transkription fehlgeschlagen" }, 502);
       }
       if (!transcript) {
-        await supabase.storage.from("project-files").remove([audioPath]).catch(() => {});
+        await createFileStore(supabase).remove([audioPath]).catch(() => {});
         return json({ error: "Leeres Transkript – wurde Sprache aufgenommen?" }, 422);
       }
 
@@ -387,7 +388,7 @@ Deno.serve(async (req) => {
           actionPlan = combineTodos(todosInternal, todosCustomer);
         }
       } catch (e: any) {
-        await supabase.storage.from("project-files").remove([audioPath]).catch(() => {});
+        await createFileStore(supabase).remove([audioPath]).catch(() => {});
         return json({ error: e.message || "Zusammenfassung fehlgeschlagen" }, 502);
       }
 
@@ -436,7 +437,7 @@ Deno.serve(async (req) => {
         hero_logged: heroLogged,
       }).select("id, created_at").maybeSingle();
 
-      await supabase.storage.from("project-files").remove([audioPath]).catch(() => {});
+      await createFileStore(supabase).remove([audioPath]).catch(() => {});
 
       return json({ id: inserted?.id, title: briefTitle, summary, actionPlan, todosInternal, todosCustomer, heroLogged, heroError, projectNumber, standalone });
     }

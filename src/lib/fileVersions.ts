@@ -8,6 +8,7 @@
 // - Aktuell = `superseded_at IS NULL`.
 import { supabase } from "@/integrations/supabase/client";
 import { getSession } from "@/lib/session";
+import { projectFilesFor } from "@/lib/projectFiles";
 
 type Client = typeof supabase;
 export type VersionKind = "location" | "vehicle";
@@ -64,7 +65,7 @@ async function uploadVersion(
     // 1. Neue Datei(en) hochladen – eindeutiger Pfad, nie ueberschreiben.
     for (const f of files) {
       const path = `${prefix}/${Date.now()}_${uid().slice(0, 8)}_${safeStorageName(f.name)}`;
-      const { error } = await sb.storage.from("project-files").upload(path, f.blob, { contentType: f.blob.type || undefined });
+      const { error } = await projectFilesFor(sb).upload(path, f.blob, { contentType: f.blob.type || undefined });
       if (error) throw new Error("Upload fehlgeschlagen: " + error.message);
       uploaded.push({ storage_path: path, file_name: f.name });
     }
@@ -87,7 +88,7 @@ async function uploadVersion(
     return result;
   } catch (e) {
     // 6. Abbruch: gerade hochgeladene Dateien wieder entfernen – die Vorversion bleibt unangetastet.
-    if (uploaded.length) await sb.storage.from("project-files").remove(uploaded.map((u) => u.storage_path)).catch(() => null);
+    if (uploaded.length) await projectFilesFor(sb).remove(uploaded.map((u) => u.storage_path)).catch(() => null);
     throw e;
   }
 }
@@ -105,7 +106,7 @@ export async function deleteCurrentVersion(kind: VersionKind, ownerId: string, s
   const { data, error } = await (sb as any).rpc("delete_current_version", { p_kind: kind, p_owner: ownerId });
   if (error) throw new Error(error.message);
   const paths: string[] = Array.isArray(data?.paths) ? data.paths : [];
-  if (paths.length) await sb.storage.from("project-files").remove(paths).catch(() => null);
+  if (paths.length) await projectFilesFor(sb).remove(paths).catch(() => null);
   return { deleted: data?.deleted_version ?? null, restored: data?.restored_version ?? null };
 }
 

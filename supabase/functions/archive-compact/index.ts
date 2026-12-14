@@ -14,6 +14,8 @@
 // - Zeitbudget 110 s; der nächste Lauf macht weiter. compacted_at erst, wenn alles ohne Fehler durch ist.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { getSessionSecret, verifySessionToken } from "../_shared/session.ts";
+import { createFileStore } from "../_shared/fileStore.ts";
+import { presignPut, r2Config } from "../_shared/r2.ts";
 import {
   compactionDue, estimateResizedBytes, imageDims, isCompressibleImage, mergeArchiveSettings, needsResize, printPurgeDue,
   protectedPaths, targetSize, type ArchiveSettings,
@@ -118,8 +120,8 @@ async function resizeViaTransform(sb: any, path: string, dims: { w: number; h: n
 }
 
 async function download(sb: any, path: string): Promise<Uint8Array | null> {
-  const { data, error } = await sb.storage.from(BUCKET).download(path);
-  if (error || !data) return null;
+  const data = await createFileStore(sb).download(path);
+  if (!data) return null;
   return new Uint8Array(await data.arrayBuffer());
 }
 
@@ -155,8 +157,7 @@ async function processProject(
   const size = (path: string) => objects.get(path)?.size ?? null;
   const removeStorage = async (paths: string[]) => {
     if (!paths.length) return;
-    const { error } = await sb.storage.from(BUCKET).remove(paths);
-    if (error) throw new Error(error.message);
+    await createFileStore(sb).remove(paths);
   };
 
   try {
@@ -244,8 +245,7 @@ async function processProject(
           const nd = imageDims(out);
           if (!nd || Math.max(nd.w, nd.h) > s.imageMaxPx + 2) throw new Error("verkleinertes Bild unplausibel");
           const ct = out[0] === 0x89 ? "image/png" : out[0] === 0x52 ? "image/webp" : "image/jpeg";
-          const { error } = await sb.storage.from(BUCKET).upload(ph.path, new Blob([out as Uint8Array<ArrayBuffer>], { type: ct }), { upsert: true, contentType: ct });
-          if (error) throw new Error(error.message);
+          await createFileStore(sb).upload(ph.path, new Blob([out as Uint8Array<ArrayBuffer>], { type: ct }), ct);
           add(ph.path, "resize", before, out.length);
         } catch (e) {
           add(ph.path, "error", before, null, `Verkleinern: ${(e as Error).message}`.slice(0, 300));
@@ -328,13 +328,19 @@ async function imageTasks(sb: any, objects: Map<string, { size: number; project_
     .filter(([name]) => /^(images|detail-images|vehicle-images|vehicle-measured|floor-plans)\//.test(name) && isCompressibleImage(name, "image/jpeg"))
     .sort((a, b) => b[1].size - a[1].size);
   const tasks = [];
+  const store = createFileStore(sb);
   for (const [name, o] of cands.slice(0, limit)) {
-    const [{ data: dl }, { data: up }] = await Promise.all([
-      sb.storage.from(BUCKET).createSignedUrl(name, 900),
-      sb.storage.from(BUCKET).createSignedUploadUrl(name, { upsert: true }),
-    ]);
-    if (!dl?.signedUrl || !up?.token) continue;
-    tasks.push({ projectId: o.project_id, projectNumber: number.get(o.project_id!) ?? "", path: name, size: o.size, downloadUrl: dl.signedUrl, uploadToken: up.token });
+    // R2 aktiv: Verkleinertes geht per Link direkt nach R2 (imageDone traegt den Pfad ein); sonst wie bisher zu Supabase.
+    const cfg = r2Config();
+    const dl = (await store.signedUrls([name], 900))[name];
+    if (!dl) continue;
+    if (cfg) {
+      tasks.push({ projectId: o.project_id, projectNumber: number.get(o.project_id!) ?? "", path: name, size: o.size, downloadUrl: dl, uploadUrl: await presignPut(cfg, name, 900) });
+      continue;
+    }
+    const { data: up } = await sb.storage.from(BUCKET).createSignedUploadUrl(name, { upsert: true });
+    if (!up?.token) continue;
+    tasks.push({ projectId: o.project_id, projectNumber: number.get(o.project_id!) ?? "", path: name, size: o.size, downloadUrl: dl, uploadToken: up.token });
   }
   return { ok: true, tasks, remaining: Math.max(0, cands.length - tasks.length), maxPx: s.imageMaxPx, quality: s.imageQuality };
 }
@@ -349,5 +355,12 @@ async function imageDone(sb: any, objects: Map<string, { size: number; project_i
       error: i.error ? String(i.error).slice(0, 300) : null,
     }));
   if (rows.length) await sb.from("storage_compaction_log").insert(rows);
+  // Direkt nach R2 hochgeladene, verkleinerte Fotos: Groesse pruefen und Pfad eintragen (R2 gewinnt ab jetzt beim Lesen).
+  const store = createFileStore(sb);
+  if (store.r2) {
+    for (const i of items) {
+      if (typeof i?.path === "string" && objects.has(i.path) && !i.error && !i.skipped && i.uploadedToR2) await store.confirm(i.path);
+    }
+  }
   return { ok: true, logged: rows.length };
 }

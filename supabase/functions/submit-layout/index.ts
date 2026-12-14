@@ -13,6 +13,7 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createFileStore } from "../_shared/fileStore.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -246,9 +247,7 @@ serve(async (req) => {
       const blob = dataUrlToBlob(entry.dataUrl);
       const mime = mimeFromDataUrl(entry.dataUrl);
       const path = `layouts/${projectId}/${Date.now()}_${entry.filename}`;
-      const { error: upErr } = await supabase.storage
-        .from("project-files")
-        .upload(path, blob, { contentType: mime });
+      const { error: upErr } = await createFileStore(supabase).put(path, blob, mime);
       if (upErr) {
         return json({
           ok: false,

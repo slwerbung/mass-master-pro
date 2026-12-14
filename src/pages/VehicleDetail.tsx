@@ -40,6 +40,7 @@ import { VersionUploadDialog, type VersionUploadChoice } from "@/components/Vers
 import { ApprovalProof } from "@/components/ApprovalProof";
 import { ArchivedBanner, ArchivePinButton, useProjectArchive } from "@/components/ProjectArchiveBar";
 import { currentRows, deleteConfirmText, deleteCurrentVersion, notifyNewVersion, uploadVehicleLayoutVersion } from "@/lib/fileVersions";
+import { projectFiles } from "@/lib/projectFiles";
 
 // Which layout files can be previewed inline (PDF via pdf.js, images via <img>).
 // .ai/.eps and similar stay as a download link only.
@@ -242,11 +243,11 @@ const VehicleDetail = () => {
     for (const file of imageFiles) {
       try {
         const path = `vehicle-images/${projectId}/${crypto.randomUUID()}`;
-        const { error: uploadError } = await supabase.storage.from("project-files").upload(path, file, { contentType: file.type });
+        const { error: uploadError } = await projectFiles.upload(path, file, { contentType: file.type });
         if (uploadError) {
           // 409 = already exists (shouldn't happen with UUID path, but handle anyway)
           if ((uploadError as any).statusCode === '409' || uploadError.message?.includes('already exists')) {
-            const { error: updateError } = await supabase.storage.from("project-files").update(path, file, { contentType: file.type });
+            const { error: updateError } = await projectFiles.update(path, file, { contentType: file.type });
             if (updateError) { lastError = updateError.message; continue; }
           } else {
             lastError = uploadError.message;
@@ -312,7 +313,7 @@ const VehicleDetail = () => {
 
   const deleteImage = async (img: VehicleImage) => {
     try {
-      await supabase.storage.from("project-files").remove([img.storage_path]);
+      await projectFiles.remove([img.storage_path]);
       await supabase.from("vehicle_images").delete().eq("id", img.id);
       setImages(prev => prev.filter(i => i.id !== img.id));
       toast.success("Bild gelöscht");
@@ -358,9 +359,9 @@ const VehicleDetail = () => {
       const origBlob = dataUrlToBlob(original || annotated);
       const annPath = `vehicle-measured/${projectId}/${id}`;
       const origPath = `vehicle-measured/${projectId}/${id}-original`;
-      const { error: annErr } = await supabase.storage.from("project-files").upload(annPath, annBlob, { contentType: "image/jpeg" });
+      const { error: annErr } = await projectFiles.upload(annPath, annBlob, { contentType: "image/jpeg" });
       if (annErr) throw annErr;
-      const { error: origErr } = await supabase.storage.from("project-files").upload(origPath, origBlob, { contentType: "image/jpeg" });
+      const { error: origErr } = await projectFiles.upload(origPath, origBlob, { contentType: "image/jpeg" });
       if (origErr) throw origErr;
       const { error: dbErr } = await supabase.from("vehicle_measured_images").insert({
         id, project_id: projectId, storage_path: annPath, original_storage_path: origPath,
@@ -436,8 +437,8 @@ const VehicleDetail = () => {
 
   const deleteMeasuredImage = async (img: any) => {
     try {
-      if (img.storage_path) await supabase.storage.from("project-files").remove([img.storage_path]);
-      if (img.original_storage_path) await supabase.storage.from("project-files").remove([img.original_storage_path]);
+      if (img.storage_path) await projectFiles.remove([img.storage_path]);
+      if (img.original_storage_path) await projectFiles.remove([img.original_storage_path]);
       await supabase.from("vehicle_measured_images").delete().eq("id", img.id);
       setMeasuredImages(prev => prev.filter(m => m.id !== img.id));
       toast.success("Bild gelöscht");
@@ -549,11 +550,11 @@ const VehicleDetail = () => {
     try {
       // Clean up vehicle-specific data
       if (images.length > 0) {
-        await supabase.storage.from("project-files").remove(images.map(i => i.storage_path));
+        await projectFiles.remove(images.map(i => i.storage_path));
       }
       if (layouts.length) {
         // alle Versionen, nicht nur die aktuelle
-        await supabase.storage.from("project-files").remove(layouts.map((l) => l.storage_path));
+        await projectFiles.remove(layouts.map((l) => l.storage_path));
       }
       await deleteProjectFromSupabase(projectId!);
       await indexedDBStorage.deleteProject(projectId!);

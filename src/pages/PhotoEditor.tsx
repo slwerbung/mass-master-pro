@@ -21,6 +21,7 @@ import {
   currentPath,
 } from "@/lib/captureSession";
 import { readImageFileForEditor } from "@/lib/imageFile";
+import { projectFiles } from "@/lib/projectFiles";
 
 type Tool = "select" | "draw" | "text" | "measure" | "area";
 
@@ -855,8 +856,7 @@ const PhotoEditor = () => {
 
               const blob = dataUrlToBlob(dataUrl);
               const newPath = `vehicle-measured-images/${row.project_id}/${crypto.randomUUID()}-bemasst.jpg`;
-              const { error: upErr } = await supabase.storage
-                .from("project-files")
+              const { error: upErr } = await projectFiles
                 .upload(newPath, blob, { contentType: "image/jpeg" });
               if (upErr) throw upErr;
 
@@ -872,7 +872,7 @@ const PhotoEditor = () => {
               // failing the user-facing save flow over.
               const oldPath = row.storage_path;
               if (oldPath && oldPath !== newPath) {
-                supabase.storage.from("project-files").remove([oldPath])
+                projectFiles.remove([oldPath])
                   .catch(e => console.warn("Old file cleanup failed:", e));
               }
 

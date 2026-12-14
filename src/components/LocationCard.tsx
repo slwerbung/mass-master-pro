@@ -37,6 +37,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader,
   AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
+import { projectFiles } from "@/lib/projectFiles";
 
 interface FeedbackItem {
   id: string;
@@ -228,7 +229,7 @@ const LocationCard = ({ location, projectId, onDelete, onDeleteDetailImage, fiel
     setPdfRows(rows);
     const urls: Record<string, string> = {};
     if (rows.length) {
-      const { data: signed } = await supabase.storage.from("project-files").createSignedUrls(rows.map((r) => r.storage_path), 3600);
+      const { data: signed } = await projectFiles.createSignedUrls(rows.map((r) => r.storage_path), 3600);
       for (const x of signed || []) if (x.path && x.signedUrl) urls[x.path] = x.signedUrl;
     }
     setPdfUrls(urls);
@@ -242,7 +243,7 @@ const LocationCard = ({ location, projectId, onDelete, onDeleteDetailImage, fiel
     const photo = (imgs || []).find((i: any) => i.image_type === "original") || (imgs || []).find((i: any) => i.image_type === "annotated");
     setPhotoPath((photo as any)?.storage_path ?? null);
     if (photo) {
-      const { data: signedPhoto } = await supabase.storage.from("project-files").createSignedUrl((photo as any).storage_path, 3600);
+      const { data: signedPhoto } = await projectFiles.createSignedUrl((photo as any).storage_path, 3600);
       setPhotoUrl(signedPhoto?.signedUrl ?? null);
     }
   };
