@@ -2,6 +2,7 @@
 
 import * as H from "./hero.ts";
 import type { UploadItem } from "./attachments.ts";
+import { ensureAttachments } from "./attachmentsReload.ts";
 
 export const ATTACHMENT_BUCKET = "email-attachments";
 
@@ -17,6 +18,9 @@ export function directUploader(sb: any, apiKey: string) {
   const download = storageDownloader(sb);
   return {
     async upload(projectId: number, items: UploadItem[], messageId: string): Promise<{ uploaded: number; failed: string[] }> {
+      // Zwischenspeicher: Dateien, die schon entfernt wurden, kommen bei Bedarf wieder aus dem Postfach.
+      try { await ensureAttachments(sb, messageId, items.map((i) => i.attachmentId)); }
+      catch (e) { return { uploaded: 0, failed: items.map((i) => `${i.filename}: ${(e as Error).message}`.slice(0, 160)) }; }
       const { data } = await sb.from("email_attachments").select("id, filename, mime, storage_path")
         .eq("message_id", messageId).in("id", items.map((i) => i.attachmentId)).not("storage_path", "is", null);
       const byId = new Map<string, any>((data || []).map((r: any) => [r.id, r]));

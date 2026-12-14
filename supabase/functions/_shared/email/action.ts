@@ -87,7 +87,7 @@ export interface ActionDeps {
   hero: ActionHero | null;
   store: ActionStore;
   config: ActionConfig;
-  files?: { download(path: string): Promise<Uint8Array> };
+  files?: { download(path: string): Promise<Uint8Array>; /** Fehlende Anhaenge aus dem Postfach nachladen (Speicher ist nur Zwischenspeicher). */ ensure?(messageId: string, ids: string[]): Promise<void> };
   /** Nach einer Zuordnung eine Angebotsvorbereitung vorschlagen (nur Neuanfragen; best effort). */
   offers?: { suggest(messageId: string, projectId: number, projectNr: string): Promise<void> };
 }
@@ -304,6 +304,7 @@ async function uploadAttachments(s: SuggestionRow, p: any, deps: ActionDeps, war
     }
   }
   // Pfade kommen aus der Datenbank, nie aus dem Client.
+  await deps.files.ensure?.(s.message_id, items.map((i) => i.attachmentId));
   const files = await deps.store.attachmentFiles(s.message_id, items.map((i) => i.attachmentId));
   const byId = new Map(files.map((f) => [f.id, f]));
   let uploaded = 0;

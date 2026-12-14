@@ -6,6 +6,7 @@ import { forwardBeleg, pickBelegFiles, type ForwardDeps } from "./forward.ts";
 import type { LazyImap } from "./lazyImap.ts";
 import { sendToLexware } from "./lexwareSend.ts";
 import { storageDownloader } from "./uploader.ts";
+import { ensureAttachments } from "./attachmentsReload.ts";
 
 export interface ForwardAccount {
   address: string;
@@ -26,6 +27,7 @@ export function makeForwarder(
       return data ?? null;
     },
     async loadFiles(messageId) {
+      await ensureAttachments(sb, messageId);
       const { data } = await sb.from("email_attachments").select("filename, mime, role, storage_path")
         .eq("message_id", messageId).eq("is_ignored", false).not("storage_path", "is", null);
       const dl = storageDownloader(sb);

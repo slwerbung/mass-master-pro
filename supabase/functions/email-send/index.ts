@@ -21,6 +21,7 @@ import { accountPassword } from "../_shared/email/config.ts";
 import { addKeywords, findUidByMessageId, moveMessage, withImap } from "../_shared/email/imap.ts";
 import { newMessageId } from "../_shared/email/draftMime.ts";
 import { storageDownloader } from "../_shared/email/uploader.ts";
+import { ensureAttachments } from "../_shared/email/attachmentsReload.ts";
 import {
   checkRecipients, ComposeError, composeBody, forwardSubject, MAX_ATTACHMENT_BYTES, MAX_SIGNATURE_CHARS, parseAddressList,
   quoteBlock, referenceChain, replyAllRecipients, replySubject, stripTrailingSignature,
@@ -158,7 +159,7 @@ const handlers: Record<string, (sb: any, body: any, user: MailUser) => Promise<u
       // KI-Entwurf ohne Text-Signatur: beim Senden haengt die HTML-Signatur des Postfachs an.
       draftText: m.draft_text ? stripTrailingSignature(m.draft_text, (await loadAccount(sb, m.account_id)).signature || "") : null,
       attachments: (att || []).map((a: any) => ({
-        id: a.id, filename: a.filename, mime: a.mime, size: a.size, available: !!a.storage_path, ignored: a.is_ignored,
+        id: a.id, filename: a.filename, mime: a.mime, size: a.size, available: !!a.storage_path || (a.size ?? 0) <= 15 * 1024 * 1024, ignored: a.is_ignored,
       })),
     };
   },
@@ -180,6 +181,7 @@ const handlers: Record<string, (sb: any, body: any, user: MailUser) => Promise<u
     const fwdIds = (Array.isArray(body.forwardAttachmentIds) ? body.forwardAttachmentIds : []).map(String).slice(0, 50);
     if (fwdIds.length) {
       if (!orig) throw new ComposeError("Anhänge weiterleiten geht nur beim Weiterleiten.");
+      try { await ensureAttachments(sb, orig.id, fwdIds); } catch (e) { throw new ComposeError((e as Error).message); }
       const { data } = await sb.from("email_attachments").select("id, filename, mime, storage_path").eq("message_id", orig.id).in("id", fwdIds);
       const dl = storageDownloader(sb);
       for (const a of data || []) {

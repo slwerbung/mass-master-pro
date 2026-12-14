@@ -5,6 +5,9 @@
 // Dateien unter 10 KB sind schon beim Abholen als „ignoriert" markiert. Rechnungen gehoeren
 // nicht ans Projekt (sie wandern ueber „Belege").
 
+/** Wie sync.ts MAX_ATTACHMENT_BYTES: groessere Anhaenge werden nie gespeichert und nicht nachgeladen. */
+const MAX_FETCHABLE_BYTES = 15 * 1024 * 1024;
+
 export type DocKey = "layouts" | "aufmasse" | "druckdaten" | "fahrzeugdaten" | "allgemein";
 export type DocTypes = Partial<Record<DocKey, number>>;
 
@@ -48,7 +51,8 @@ export interface UploadItem {
 export function buildUploadItems(atts: AttachmentRow[], docTypes: DocTypes): UploadItem[] {
   const out: UploadItem[] = [];
   for (const a of atts) {
-    if (a.is_ignored || !a.storage_path || a.hero_uploaded_at) continue;
+    // Abrufbar = im Speicher oder (nach Ablauf des Zwischenspeichers) noch holbar, solange sie nicht zu gross ist.
+    if (a.is_ignored || (!a.storage_path && a.size > MAX_FETCHABLE_BYTES) || a.hero_uploaded_at) continue;
     const role = a.role && a.role in ROLE_TO_DOC ? a.role : "sonstiges";
     const docKey = ROLE_TO_DOC[role];
     if (!docKey) continue;
