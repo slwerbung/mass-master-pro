@@ -9,6 +9,7 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createFileStore } from "../_shared/fileStore.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -194,7 +195,7 @@ serve(async (req) => {
       const { blob, ext } = dataUrlToBlob(item.dataUrl);
       if (blob.size > 15 * 1024 * 1024) continue; // 15MB cap each
       const path = `design-briefings/${projectId}/${Date.now()}_${i}.${ext}`;
-      const { error: upErr } = await supabase.storage.from("project-files").upload(path, blob, { contentType: blob.type });
+      const { error: upErr } = await createFileStore(supabase).put(path, blob, blob.type);
       if (!upErr) {
         uploadedPaths.push(path);
         keptFiles.push({ blob, ext, name: item.name || `inspiration-${i + 1}.${ext}` });

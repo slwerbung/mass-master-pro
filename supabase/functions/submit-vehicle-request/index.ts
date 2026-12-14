@@ -24,6 +24,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { dispatchAutomations } from "../_shared/automations.ts";
+import { createFileStore } from "../_shared/fileStore.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -1189,9 +1190,7 @@ serve(async (req) => {
         const blob = dataUrlToBlob(img.dataUrl);
         const ext = img.filename.match(/\.[^.]+$/)?.[0] || ".jpg";
         const path = `vehicle-images/${project.id}/${crypto.randomUUID()}${ext}`;
-        const { error: upErr } = await supabase.storage
-          .from("project-files")
-          .upload(path, blob, { contentType: blob.type || "image/jpeg" });
+        const { error: upErr } = await createFileStore(supabase).put(path, blob, blob.type || "image/jpeg");
         if (upErr) {
           console.warn(`Image ${i} upload failed:`, upErr);
           continue;

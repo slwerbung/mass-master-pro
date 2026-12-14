@@ -50,6 +50,7 @@ import {
   type Json,
   type SyncKind,
 } from "./fields";
+import { projectFiles } from "@/lib/projectFiles";
 
 const BUCKET = "project-files";
 const DIRTY_KEY = "mmp_sync_dirty_v2";
@@ -122,7 +123,7 @@ function newImagePath(kind: "location" | "detail" | "floor_plan", ownerId: strin
 }
 
 async function uploadBlob(path: string, blob: Blob): Promise<void> {
-  const { error } = await supabase.storage.from(BUCKET).upload(path, blob, {
+  const { error } = await projectFiles.upload(path, blob, {
     contentType: blob.type || "image/jpeg",
     upsert: false,
   });
@@ -132,7 +133,7 @@ async function uploadBlob(path: string, blob: Blob): Promise<void> {
 async function removePaths(paths: (string | null | undefined)[]) {
   const list = [...new Set(paths.filter((p): p is string => !!p && !p.startsWith(LEGACY_PATH)))];
   if (list.length === 0) return;
-  try { await supabase.storage.from(BUCKET).remove(list); } catch { /* Aufraeumen ist optional */ }
+  try { await projectFiles.remove(list); } catch { /* Aufraeumen ist optional */ }
 }
 
 async function getConflictFields(db: AufmassDB, kind: SyncKind, id: string): Promise<Set<string>> {

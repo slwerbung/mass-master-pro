@@ -3,8 +3,8 @@
 // liefert signierte Download-/Upload-Links → hier verkleinern → am SELBEN Pfad ersetzen → „image_done“ protokolliert.
 import { supabase } from "@/integrations/supabase/client";
 
-export interface ImageTask { projectId: string; projectNumber: string; path: string; size: number; downloadUrl: string; uploadToken: string }
-export interface ImageResult { path: string; before: number; after?: number; error?: string; skipped?: boolean }
+export interface ImageTask { projectId: string; projectNumber: string; path: string; size: number; downloadUrl: string; uploadToken?: string; uploadUrl?: string }
+export interface ImageResult { path: string; before: number; after?: number; error?: string; skipped?: boolean; uploadedToR2?: boolean }
 
 /** Zielmaße: längere Kante höchstens maxPx, nie vergrößern. */
 export function fitWithin(w: number, h: number, maxPx: number): { w: number; h: number } {
@@ -45,7 +45,13 @@ export async function resizeOne(t: ImageTask, maxPx: number, quality: number): P
   canvas.width = canvas.height = 0;
   if (!out) return { path: t.path, before: t.size, error: "Kodieren fehlgeschlagen" };
   if (!worthReplacing(blob.size, out.size)) return { path: t.path, before: t.size, after: t.size, skipped: true };
-  const { error } = await supabase.storage.from("project-files").uploadToSignedUrl(t.path, t.uploadToken, out, { contentType: "image/jpeg", upsert: true });
+  if (t.uploadUrl) {
+    // R2: direkt per Link hochladen; der Server traegt den Pfad danach ein (imageDone).
+    const put = await fetch(t.uploadUrl, { method: "PUT", body: out, headers: { "Content-Type": "image/jpeg" } });
+    if (!put.ok) return { path: t.path, before: t.size, error: `Upload ${put.status}` };
+    return { path: t.path, before: blob.size, after: out.size, uploadedToR2: true };
+  }
+  const { error } = await supabase.storage.from("project-files").uploadToSignedUrl(t.path, t.uploadToken!, out, { contentType: "image/jpeg", upsert: true });
   if (error) return { path: t.path, before: t.size, error: error.message };
   return { path: t.path, before: blob.size, after: out.size };
 }
@@ -71,7 +77,7 @@ export async function resizeArchivedPhotos(adminToken: string, opts: { projectId
       else if (r.after != null) saved += Math.max(0, r.before - r.after);
       opts.onProgress?.({ done, saved, errors, remaining: batch.remaining + tasks.length - results.length });
     }
-    await invokeCompact(adminToken, { action: "image_done", items: results.map((r) => ({ path: r.path, before: r.before, after: r.after ?? r.before, error: r.error })) });
+    await invokeCompact(adminToken, { action: "image_done", items: results.map((r) => ({ path: r.path, before: r.before, after: r.after ?? r.before, error: r.error, skipped: r.skipped, uploadedToR2: r.uploadedToR2 })) });
     if (results.length && results.every((r) => r.error)) break; // nichts geht – nicht endlos wiederholen
   }
   return { done, saved, errors };

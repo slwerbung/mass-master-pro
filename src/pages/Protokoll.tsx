@@ -14,6 +14,7 @@ import { formatDateTimeSafe } from "@/lib/dateUtils";
 import { MeetingMarkdown, type MeetingResult } from "@/components/MeetingRecorder";
 import { SendProtocolDialog } from "@/components/SendProtocolDialog";
 import { buildProtocolEmailBody, buildProtocolSubject } from "@/lib/protocolText";
+import { projectFiles } from "@/lib/projectFiles";
 
 // ─── Recording helpers (self-contained, foreground) ──────────────────────────
 function pickMime(): string {
@@ -182,7 +183,7 @@ const Protokoll = () => {
     try {
       const session = getSession();
       const path = `meeting-audio/standalone/${crypto.randomUUID()}.${extFor(mime)}`;
-      const { error: upErr } = await supabase.storage.from("project-files").upload(path, blob, { contentType: mime });
+      const { error: upErr } = await projectFiles.upload(path, blob, { contentType: mime });
       if (upErr) throw new Error("Upload fehlgeschlagen: " + upErr.message);
       const b = briefingRef.current;
       const { data, error } = await supabase.functions.invoke("meeting-notes", {

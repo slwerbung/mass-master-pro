@@ -35,6 +35,7 @@ import type { ReviewFile, ReviewSource } from "@/components/review/types";
 import type { LayerItem } from "@/components/review/MarkupLayer";
 import { numberTopLevel, type Markup, type MediaRef } from "@/lib/markup";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { projectFiles } from "@/lib/projectFiles";
 
 /** Offene Korrekturen (Top-Level, nicht erledigt) – egal von wem. */
 const openCorrections = (items: { parent_id?: string | null; status?: string | null; legacy?: boolean }[]) =>
@@ -628,7 +629,7 @@ const CustomerView = () => {
     const results = await Promise.all(
       unresolved.map(async (path) => {
         try {
-          const { data } = await supabase.storage.from("project-files").createSignedUrl(path, 3600);
+          const { data } = await projectFiles.createSignedUrl(path, 3600);
           return { path, url: data?.signedUrl || "" };
         } catch {
           return { path, url: "" };
@@ -1008,7 +1009,7 @@ const CustomerView = () => {
     for (const file of imageFiles) {
       try {
         const path = `vehicle-images/${selectedAssignment.project_id}/${crypto.randomUUID()}`;
-        const { error: upErr } = await supabase.storage.from("project-files").upload(path, file, { contentType: file.type });
+        const { error: upErr } = await projectFiles.upload(path, file, { contentType: file.type });
         if (upErr) throw upErr;
         await supabase.from("vehicle_images").insert({
           project_id: selectedAssignment.project_id,
@@ -1092,7 +1093,7 @@ const CustomerView = () => {
     setUploadingFile(true);
     try {
       const path = `customer-uploads/${projectId}/${crypto.randomUUID()}/${file.name}`;
-      const { error: uploadError } = await supabase.storage.from("project-files").upload(path, file, { upsert: true });
+      const { error: uploadError } = await projectFiles.upload(path, file, { upsert: true });
       if (uploadError) throw uploadError;
       const { error: dbError } = await supabase.from("customer_uploads").insert({
         project_id: projectId, customer_id: session.id, file_name: file.name, storage_path: path,
@@ -1107,7 +1108,7 @@ const CustomerView = () => {
 
   const deleteUpload = async (upload: any) => {
     try {
-      await supabase.storage.from("project-files").remove([upload.storage_path]);
+      await projectFiles.remove([upload.storage_path]);
       await supabase.from("customer_uploads").delete().eq("id", upload.id);
       toast.success("Datei gelöscht");
       loadCustomerUploads(upload.project_id);
@@ -1573,7 +1574,7 @@ const CustomerView = () => {
                           </div>
                           <div className="flex gap-1">
                             <Button size="sm" variant="ghost" asChild>
-                              <a href="#" onClick={async (e) => { e.preventDefault(); const { data } = await supabase.storage.from("project-files").createSignedUrl(upload.storage_path, 3600); if (data?.signedUrl) window.open(data.signedUrl, "_blank"); }} rel="noopener noreferrer">
+                              <a href="#" onClick={async (e) => { e.preventDefault(); const { data } = await projectFiles.createSignedUrl(upload.storage_path, 3600); if (data?.signedUrl) window.open(data.signedUrl, "_blank"); }} rel="noopener noreferrer">
                                 <Download className="h-3 w-3" />
                               </a>
                             </Button>

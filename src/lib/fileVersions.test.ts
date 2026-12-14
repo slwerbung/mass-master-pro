@@ -17,7 +17,8 @@ function client(o: { uploadError?: string; rpcError?: string; rpcData?: any } = 
       remove: async (paths: string[]) => { removed.push(paths); log.push("remove"); return { error: null }; },
     }) },
     rpc: async (fn: string, args: any) => { log.push(`rpc:${fn}`); (sb.lastArgs = args); return o.rpcError ? { data: null, error: { message: o.rpcError } } : { data: o.rpcData ?? { version: 2, previous_version: 1, reset: 1, assignments: ["A1", "A2"] }, error: null }; },
-    functions: { invoke: async (fn: string, { body }: any) => { invoked.push([fn, body]); return { data: {}, error: null }; } },
+    // file-store (Datei-Speicher) zaehlt hier nicht mit: ohne R2-Antwort faellt der Upload auf das gemockte storage zurueck.
+    functions: { invoke: async (fn: string, { body }: any) => { if (fn !== "file-store") invoked.push([fn, body]); return { data: {}, error: null }; } },
   };
   return { sb, log, removed, invoked };
 }

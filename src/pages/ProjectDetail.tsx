@@ -43,6 +43,7 @@ import { MeetingNotesCard } from "@/components/MeetingNotesCard";
 import ProjectTeam from "@/components/ProjectTeam";
 import { getHeroProjectMatchId } from "@/lib/heroSyncHelpers";
 import { ArchivedBanner, ArchivePinButton, useProjectArchive } from "@/components/ProjectArchiveBar";
+import { projectFiles } from "@/lib/projectFiles";
 
 
 // This page only shows the annotated images. Loading without the original
@@ -425,7 +426,7 @@ const ProjectDetail = () => {
                       href="#"
                       onClick={async (e) => {
                         e.preventDefault();
-                        const { data } = await supabase.storage.from("project-files").createSignedUrl(upload.storage_path, 3600);
+                        const { data } = await projectFiles.createSignedUrl(upload.storage_path, 3600);
                         if (data?.signedUrl) window.open(data.signedUrl, "_blank");
                       }}
                       rel="noopener noreferrer"

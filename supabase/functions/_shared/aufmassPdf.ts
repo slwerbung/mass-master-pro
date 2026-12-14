@@ -8,6 +8,7 @@
 import { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { numberTopLevel, type DrawOp } from "./markup.ts";
 import { hexColor, markupItemsFor, pdfMarkupOps, type FeedbackRow } from "./markupPdf.ts";
+import { createFileStore } from "./fileStore.ts";
 
 const HERO_GRAPHQL_URL = "https://login.hero-software.de/api/external/v9/graphql";
 const HERO_UPLOAD_URL = "https://login.hero-software.de/app/v8/FileUploads/upload";
@@ -130,8 +131,8 @@ export async function generateAufmassPdf(
   // Der Bucket ist privat. Diese Function laeuft mit service_role und laedt
   // die Dateien deshalb direkt herunter, statt sich einen Link zu bauen.
   const loadFile = async (path: string): Promise<Uint8Array | null> => {
-    const { data, error } = await supabase.storage.from("project-files").download(path);
-    if (error || !data) return null;
+    const data = await createFileStore(supabase).download(path);
+    if (!data) return null;
     return new Uint8Array(await data.arrayBuffer());
   };
 

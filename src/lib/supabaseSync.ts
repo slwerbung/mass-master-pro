@@ -14,6 +14,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { indexedDBStorage } from "./indexedDBStorage";
 import { Project } from "@/types/project";
 import { downloadsIdle, forgetProject, flushNow, hasPendingPush, pullProject, requestPush, syncAll } from "./sync/engine";
+import { projectFiles } from "@/lib/projectFiles";
 
 /** Nach jeder lokalen Aenderung aufrufen: wird im Hintergrund hochgeladen. */
 export function scheduleSyncProject(projectId: string): void {
@@ -74,7 +75,7 @@ export async function deleteFloorPlanFromSupabase(_projectId: string, _floorPlan
 async function removeStoragePaths(paths: (string | null | undefined)[]) {
   const uniquePaths = [...new Set(paths.filter(Boolean) as string[])];
   for (let i = 0; i < uniquePaths.length; i += 100) {
-    await supabase.storage.from('project-files').remove(uniquePaths.slice(i, i + 100));
+    await projectFiles.remove(uniquePaths.slice(i, i + 100));
   }
 }
 

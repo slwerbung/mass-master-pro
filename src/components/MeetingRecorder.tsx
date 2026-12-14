@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Mic, Square, Loader2, CheckCircle2, X, FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { projectFiles } from "@/lib/projectFiles";
 
 // ─── Kontext ──────────────────────────────────────────────────────────────────
 type Phase = "idle" | "recording" | "processing";
@@ -81,7 +82,7 @@ export function MeetingRecorderProvider({ children }: { children: ReactNode }) {
     try {
       const session = getSession();
       const path = `meeting-audio/${projectId}/${crypto.randomUUID()}.${extFor(mime)}`;
-      const { error: upErr } = await supabase.storage.from("project-files").upload(path, blob, { contentType: mime });
+      const { error: upErr } = await projectFiles.upload(path, blob, { contentType: mime });
       if (upErr) throw new Error("Upload fehlgeschlagen: " + upErr.message);
       const { data, error } = await supabase.functions.invoke("meeting-notes", {
         body: { action: "process", token: session?.authToken, projectId, audioPath: path },
