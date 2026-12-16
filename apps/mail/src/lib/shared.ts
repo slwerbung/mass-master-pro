@@ -141,6 +141,8 @@ export interface FolderMap {
   sent?: string;
   drafts?: string;
   trash?: string;
+  /** Spam-/Junk-Ordner des Servers (\Junk); "" = geprueft, gibt es nicht. undefined = noch nicht geprueft. */
+  junk?: string;
   folders?: Partial<FolderNames>;
 }
 

@@ -33,6 +33,7 @@ const VIEWS: { key: string; label: string; hint: string }[] = [
   { key: "korrigiert", label: "Korrigiert", hint: "Mails mit einer Korrektur von dir" },
   { key: "fehler", label: "Fehler", hint: "Verarbeitung fehlgeschlagen" },
   { key: "zugeordnet", label: "Zugeordnet", hint: "Themen, die einem Mitarbeiter zugeordnet sind" },
+  { key: "spam", label: "Spam-Verdacht", hint: "Der Mailserver hat diese Mails als Spam einsortiert – nicht verarbeitet, bis du „Kein Spam“ sagst" },
   { key: "papierkorb", label: "Papierkorb", hint: "In den Papierkorb des Postfachs verschoben" },
 ];
 
@@ -119,10 +120,11 @@ export default function Messages() {
   const refresh = () => { ["messages", "overview", "suggestions", "digest"].forEach((k) => qc.invalidateQueries({ queryKey: [k] })); setSelected(new Set()); };
 
   const mailbox = useMutation({
-    mutationFn: (action: "trash" | "restore") => invokeFn<{ moved: number; notInMailbox: number; errors: string[] }>("email-mailbox", { action, ids }),
+    mutationFn: (action: "trash" | "restore" | "not_spam") => invokeFn<{ moved: number; notInMailbox: number; errors: string[] }>("email-mailbox", { action, ids }),
     onSuccess: (r, action) => {
-      const n = r.moved + r.notInMailbox;
-      if (n) toast.success(action === "trash" ? `${n} Mail(s) in den Papierkorb verschoben.` : `${n} Mail(s) wiederhergestellt.`);
+      const n = r.moved + (r.notInMailbox ?? 0);
+      if (action === "not_spam") toast.success("Als „Kein Spam“ freigegeben – liegt im Posteingang und wird jetzt verarbeitet.");
+      else if (n) toast.success(action === "trash" ? `${n} Mail(s) in den Papierkorb verschoben.` : `${n} Mail(s) wiederhergestellt.`);
       if (r.notInMailbox) toast(`${r.notInMailbox} davon waren im Postfach schon nicht mehr da – nur in der App ${action === "trash" ? "ausgeblendet" : "wieder eingeblendet"}.`);
       r.errors.forEach((e) => toast.error(e));
       refresh();
@@ -244,6 +246,11 @@ export default function Messages() {
                       {mailbox.isPending ? <Spinner /> : <Trash2 className="h-3.5 w-3.5" />} Löschen
                     </Button>
                   </>
+                )}
+                {f.view === "spam" && (
+                  <Button size="sm" variant="outline" className="rounded-full" disabled={busy} onClick={() => mailbox.mutate("not_spam")}>
+                    {mailbox.isPending ? <Spinner /> : <Undo2 className="h-3.5 w-3.5" />} Kein Spam
+                  </Button>
                 )}
                 {inTrash && (
                   <Button size="sm" variant="outline" className="rounded-full" disabled={busy} onClick={() => mailbox.mutate("restore")}>

@@ -32,7 +32,7 @@ const CONFIG_KEYS = [
 
 const MESSAGE_LIST_COLUMNS =
   "id, account_id, thread_id, direction, from_addr, from_name, subject, sent_at, status, category, confidence, summary, " +
-  "hero_project_match_id, hero_project_nr:match_info->>projectNr, match_method, has_attachments, draft_message_id, current_folder, error, hero_logged_at, beleg_state, beleg_vendor, correction_note, trashed_at, answered_at, user_forwarded_at, assigned_user_id";
+  "hero_project_match_id, hero_project_nr:match_info->>projectNr, match_method, has_attachments, draft_message_id, current_folder, error, hero_logged_at, beleg_state, beleg_vendor, correction_note, spam_suspect, trashed_at, answered_at, user_forwarded_at, assigned_user_id";
 
 const BELEG_STATES = ["weiterleiten_offen", "weitergeleitet", "portal_offen", "portal_erledigt"];
 
@@ -45,6 +45,7 @@ const VIEWS: Record<string, (q: any) => any> = {
   korrigiert: (q) => q.not("correction_note", "is", null),
   fehler: (q) => q.eq("status", "fehler"),
   zugeordnet: (q) => q.not("assigned_user_id", "is", null),
+  spam: (q) => q.eq("spam_suspect", true),
 };
 
 /** Einstellungen und Betrieb: nur fuer Admins (Mitarbeiter arbeiten nur mit den Mails ihrer Postfaecher). */
@@ -60,6 +61,8 @@ function applyMessageFilters(q: any, body: Record<string, any>, user: MailUser, 
   // Papierkorb: eigene Ansicht, sonst immer ausgeblendet.
   if (body.view === "papierkorb") q = q.not("trashed_at", "is", null);
   else q = q.is("trashed_at", null);
+  // Spam-Verdacht (aus dem Spam-Ordner des Servers): nur in der eigenen Ansicht, sonst ausgeblendet.
+  if (body.view !== "spam") q = q.eq("spam_suspect", false);
   const view = VIEWS[String(body.view || "")];
   if (view) q = view(q);
   if (body.accountId) q = q.eq("account_id", body.accountId);

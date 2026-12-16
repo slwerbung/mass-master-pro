@@ -8,7 +8,7 @@ import { createClient } from "@supabase/supabase-js";
 import { fail, isCronCall, ok, preflight, readJson, requireMailUser } from "../_shared/email/http.ts";
 import { canAccount } from "../_shared/email/access.ts";
 import { accountPassword } from "../_shared/email/config.ts";
-import { fetchNew, fetchOneSlim, fetchPart, withImap } from "../_shared/email/imap.ts";
+import { fetchNew, fetchOneSlim, fetchPart, listFolders, pickSpecial, withImap } from "../_shared/email/imap.ts";
 import { parseRaw } from "../_shared/email/parseRaw.ts";
 import { claimAccount, recordRun, releaseAccount, syncStore } from "../_shared/email/store.ts";
 import { type AccountRow, importOne, syncAccount } from "../_shared/email/sync.ts";
@@ -26,8 +26,15 @@ async function syncOne(sb: any, id: string, origin: string, cronSecret: string |
     const store = syncStore(sb);
     const sum = await withImap(
       { host: acc.imap_host, port: acc.imap_port, user: acc.username, pass },
-      (client) =>
-        syncAccount(acc as AccountRow, {
+      async (client) => {
+        // Postfaecher aus der Zeit vor dem Spam-Abruf kennen ihren Junk-Ordner noch nicht: einmal ueber \Junk suchen und merken
+        // ("" = gibt es nicht, dann nicht bei jedem Lauf neu suchen). Neu angelegte Postfaecher bekommen ihn aus planFolders.
+        if (acc.folder_map && acc.folder_map.junk === undefined) {
+          const junk = pickSpecial(await listFolders(client), "\\Junk") ?? "";
+          acc.folder_map = { ...acc.folder_map, junk };
+          await sb.from("email_accounts").update({ folder_map: acc.folder_map }).eq("id", id);
+        }
+        return syncAccount(acc as AccountRow, {
           store,
           parse: parseRaw,
           imap: {
@@ -42,7 +49,8 @@ async function syncOne(sb: any, id: string, origin: string, cronSecret: string |
             // Anhaenge grosser Mails einzeln (ohne mailparser, siehe bigMail.ts).
             fetchPart: (folder, uid, ref) => fetchPart(client, folder, uid, ref),
           },
-        }),
+        });
+      },
     );
     await releaseAccount(sb, id, { last_sync_at: new Date().toISOString(), last_error: sum.errors ? sum.notes.slice(0, 3).join(" | ") : null });
     await recordRun(sb, {

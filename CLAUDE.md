@@ -283,6 +283,11 @@ Inbetriebnahme, Abweichungen vom Konzept und offene Live-Prüfungen: `docs/mail-
 - **Push** (`push.ts`, `webpush.ts` ohne Bibliothek, Service Worker `apps/mail/public/sw.js`): je Benutzer/Gerät, Einstellungen →
   Benachrichtigungen. VAPID-Schlüssel erzeugt der Server in `email_config.push_vapid` – nie in `CONFIG_KEYS` aufnehmen (sonst liest das
   Adminmenü den privaten Schlüssel). Jede Mail einmal (`pushed_at`).
+- **Spam-Ordner des Servers** (Dez. 2026): Der Mailserver sortiert Verdächtiges schon vor dem Abruf in „Junk“. `email-sync` liest diesen Ordner
+  (`folder_map.junk`, per `\\Junk` erkannt; `""` = gibt es nicht) mit eigenem Cursor (`junk_*`), speichert die Mails aber nur als
+  `spam_suspect = true` (status `erledigt`, `pushed_at`/`decided_at` gesetzt): keine KI, keine Automatik, kein Push, nicht unter „Zu entscheiden“,
+  in der Mail-Liste nur in der Ansicht „Spam-Verdacht“. „Kein Spam“ (`email-mailbox` `not_spam`) verschiebt per IMAP in den Posteingang und
+  gibt zur normalen Verarbeitung frei. Neue Abfragen auf `email_messages` blenden `spam_suspect` aus (wie `trashed_at`).
 - Beim Senden gewähltes Projekt (`email_sent.project_id`) ordnet die zurückkommende Kopie sicher zu → Logbuch wie eingehend (`matchStage`).
 - **Gesperrte Kategorien** je Mitarbeiter (`email_user_prefs.hidden_categories`, Einstellungen → Benutzer): `MailUser.hiddenCategories`;
   jede neue Abfrage auf Mails/Vorschläge braucht neben `scopeAccounts` auch `scopeCategories`, Einzelmails `assertVisible`/`assertMessages`.
