@@ -388,6 +388,9 @@ den Code nur bei exakter Übereinstimmung aus (sonst Fehler, nichts läuft).
 * Stand 06.11.2026 (Zuordnung an Mitarbeiter): auch `email-send` und `email-mailbox` laufen über den Lader. Der Code lag dafür kurz
   unter `supabase/functions/.edge-bundles/` im Branch und wurde per `pg_net` von GitHub geholt (Commit fest, SHA-256 geprüft); die
   Zeilen heißen `<function>@<commit>`. Ältere Zeilen ohne `@` werden nicht mehr gelesen.
+* Stand 17.12.2026 (Spam-Ordner): `email-sync`, `email-mailbox`, `email-api` und `email-account-test` laufen über den Lader (`<function>@9650497`).
+  Gebündelt mit esbuild (CJS, Externals wie im Lader), Bundle kurz in einen Commit gelegt (`9650497`), per `extensions.http_get` in
+  `edge_code` geladen (SHA-256 in SQL geprüft), dann nur der Lader per MCP deployt.
 * Wer an diesen Functions etwas ändert, muss sie per CLI einspielen – eine Änderung nur in `edge_code` greift
   nicht (die Prüfsumme im Lader passt dann nicht mehr).
 
