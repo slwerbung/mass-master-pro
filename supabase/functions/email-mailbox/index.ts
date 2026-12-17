@@ -3,6 +3,7 @@
 //   { action: "body", id, refresh? }   HTML-Ansicht einer Mail (aus dem Postfach, zwischengespeichert in body_html)
 //   { action: "trash", ids }           in den Papierkorb des Postfachs VERSCHIEBEN (nie endgueltig loeschen)
 //   { action: "restore", ids }         aus dem Papierkorb zurueck in den Posteingang
+//   { action: "not_spam", ids }        „Kein Spam": aus dem Spam-Ordner des Servers in den Posteingang, danach normal verarbeitet
 //   { action: "attachments_reload", id }  Anhaenge, die beim Abholen nicht gespeichert wurden, aus dem Postfach nachladen
 //
 // Mit Sitzung der Mail-App (eigene Postfaecher); `attachments_reload` auch per Cron-Secret (Betrieb/Wartung). Antwort immer HTTP 200 mit { ok, data | error }.
@@ -22,7 +23,7 @@ import { isIgnorableAttachment, storageKeyName } from "../_shared/email/mail.ts"
 import { mailHtml, MAX_CACHE_CHARS } from "../_shared/email/mailHtml.ts";
 
 const MAX_IDS = 100;
-const COLS = "id, account_id, message_id, folder, uid, current_folder, current_uid, trashed_at, body_html, body_text";
+const COLS = "id, account_id, message_id, folder, uid, current_folder, current_uid, trashed_at, body_html, body_text, spam_suspect";
 
 async function account(sb: any, id: string) {
   const { data } = await sb.from("email_accounts").select("*").eq("id", id).maybeSingle();
@@ -155,6 +156,42 @@ const handlers: Record<string, (sb: any, body: any) => Promise<unknown>> = {
 
   async restore(sb, body) {
     return await moveMany(sb, body, "restore");
+  },
+
+  /** „Kein Spam": zurueck in den Posteingang und zur normalen Verarbeitung freigeben (KI, Push, „Zu entscheiden"). */
+  async not_spam(sb, body) {
+    const ids = (Array.isArray(body.ids) ? body.ids : []).map(String).slice(0, MAX_IDS);
+    if (!ids.length) throw new Error("Keine Mails ausgewählt.");
+    const { data: rows } = await sb.from("email_messages").select(COLS).in("id", ids).eq("spam_suspect", true);
+    const byAccount = new Map<string, any[]>();
+    for (const m of rows || []) (byAccount.get(m.account_id) ?? byAccount.set(m.account_id, []).get(m.account_id)!).push(m);
+    let moved = 0;
+    const errors: string[] = [];
+    for (const [accountId, msgs] of byAccount) {
+      const { acc, creds } = await account(sb, accountId);
+      const fm = acc.folder_map || {};
+      const inbox = fm.inbox || "INBOX";
+      await withImap(creds, async (client) => {
+        for (const m of msgs) {
+          try {
+            const at = await locate(client, m, fm.junk ? [fm.junk] : []);
+            const patch: Record<string, unknown> = { spam_suspect: false, status: "neu", pushed_at: null, decided_at: null, attempts: 0 };
+            if (at && at.folder !== inbox) {
+              patch.current_uid = await moveMessage(client, at.folder, at.uid, inbox);
+              patch.current_folder = inbox;
+              moved++;
+            } else if (at) {
+              patch.current_uid = at.uid; patch.current_folder = at.folder;
+            }
+            // Nicht mehr im Postfach (z. B. in Thunderbird geloescht/verschoben): trotzdem freigeben, die App hat den Text.
+            await sb.from("email_messages").update(patch).eq("id", m.id);
+          } catch (e) {
+            errors.push(`${String((e as Error).message).slice(0, 120)}`);
+          }
+        }
+      });
+    }
+    return { moved, released: (rows || []).length - errors.length, errors };
   },
 };
 

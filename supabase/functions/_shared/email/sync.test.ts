@@ -80,6 +80,25 @@ describe("syncAccount", () => {
     ]);
   });
 
+  it("Spam-Ordner des Servers: Mails werden geholt, aber nur als Spam-Verdacht gespeichert (nicht verarbeitet, nicht gepusht)", async () => {
+    const { deps, log } = fake({}, { INBOX: { uids: [11] }, Sent: { uids: [], validity: "9" }, Junk: { uids: [3, 4], validity: "5" } });
+    const r = await syncAccount(acc({ folder_map: { inbox: "INBOX", sent: "Sent", junk: "Junk" }, junk_uidvalidity: "5", junk_last_uid: 2 }), deps);
+    expect(r).toMatchObject({ fetched: 3, stored: 3, errors: 0 });
+    const junk = log.msgs.filter((m) => m.folder === "Junk");
+    expect(junk.map((m) => [m.direction, m.uid, m.spam_suspect, m.status])).toEqual([["in", 3, true, "erledigt"], ["in", 4, true, "erledigt"]]);
+    expect(junk.every((m) => m.pushed_at && m.decided_at)).toBe(true);
+    // Normale Mails bleiben unveraendert in der Warteschlange.
+    expect(log.msgs.find((m) => m.folder === "INBOX")).toMatchObject({ status: "neu" });
+    expect(log.msgs.find((m) => m.folder === "INBOX")?.spam_suspect).toBeUndefined();
+    expect(log.cursors.at(-1)).toEqual({ id: "A1", junk_uidvalidity: "5", junk_last_uid: 4 });
+  });
+
+  it("ohne Junk-Ordner im Postfach wird nur Posteingang/Gesendet geholt", async () => {
+    const { deps, log } = fake({}, { INBOX: { uids: [11] } });
+    await syncAccount(acc({ folder_map: { inbox: "INBOX", sent: "Sent", junk: "" } }), deps);
+    expect(log.fetchCalls.map((c) => c.folder)).toEqual(["INBOX", "Sent"]);
+  });
+
   it("begrenzt auf SYNC_LIMIT Mails je Lauf ueber beide Ordner und meldet 'more'", async () => {
     const uids = Array.from({ length: 60 }, (_, i) => 11 + i);
     const { deps, log } = fake({}, { INBOX: { uids }, Sent: { uids: [6], validity: "9" } });

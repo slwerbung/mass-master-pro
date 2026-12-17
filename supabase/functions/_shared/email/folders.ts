@@ -36,6 +36,7 @@ export function planFolders(folders: FolderInfo[], names: FolderNames, delim = "
   const sent = pick("\\Sent");
   const drafts = pick("\\Drafts");
   const trash = pick("\\Trash");
+  const junk = pick("\\Junk") ?? "";
   if (!sent) warnings.push("Kein Gesendet-Ordner erkannt (kein \\Sent-Kennzeichen) – ausgehende Mails koennen nicht protokolliert werden.");
   if (!drafts) warnings.push("Kein Entwuerfe-Ordner erkannt (kein \\Drafts-Kennzeichen) – Antwortentwuerfe sind nicht moeglich.");
   if (!trash) warnings.push("Kein Papierkorb erkannt (kein \\Trash-Kennzeichen) – ueberholte Entwuerfe koennen nicht aufgeraeumt werden.");
@@ -52,5 +53,5 @@ export function planFolders(folders: FolderInfo[], names: FolderNames, delim = "
       toCreate.push(prefix + name);
     }
   }
-  return { map: { inbox, sent, drafts, trash, folders: out }, toCreate, warnings };
+  return { map: { inbox, sent, drafts, trash, junk, folders: out }, toCreate, warnings };
 }

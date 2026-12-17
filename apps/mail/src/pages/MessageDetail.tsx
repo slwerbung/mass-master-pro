@@ -200,10 +200,10 @@ export default function MessageDetail() {
     onError: (e) => toast.error(errorText(e)),
   });
   const mailbox = useMutation({
-    mutationFn: (action: "trash" | "restore") => invokeFn<{ moved: number; notInMailbox: number; errors: string[] }>("email-mailbox", { action, ids: [id] }),
+    mutationFn: (action: "trash" | "restore" | "not_spam") => invokeFn<{ moved: number; notInMailbox: number; errors: string[] }>("email-mailbox", { action, ids: [id] }),
     onSuccess: (r, action) => {
       if (r.errors.length) r.errors.forEach((e) => toast.error(e));
-      else toast.success(action === "trash" ? "In den Papierkorb verschoben." : "Wiederhergestellt – liegt wieder im Posteingang.");
+      else toast.success(action === "not_spam" ? "Als „Kein Spam“ freigegeben – liegt im Posteingang und wird jetzt verarbeitet." : action === "trash" ? "In den Papierkorb verschoben." : "Wiederhergestellt – liegt wieder im Posteingang.");
       ["message", "messages", "suggestions", "overview"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       setDlg(null);
     },
@@ -277,6 +277,12 @@ export default function MessageDetail() {
         )}
       </div>
 
+      {m.spam_suspect && (
+        <div className="flex items-center justify-between gap-3 rounded-md border border-orange-300 bg-orange-50 p-3 text-sm text-orange-900">
+          <span>Der Mailserver hat diese Mail als Spam einsortiert. Sie wird nicht verarbeitet, solange du sie nicht freigibst.</span>
+          <Button size="sm" variant="outline" disabled={mailbox.isPending} onClick={() => mailbox.mutate("not_spam")}>Kein Spam</Button>
+        </div>
+      )}
       {m.trashed_at && <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Liegt im Papierkorb des Postfachs (seit {formatDateTime(m.trashed_at)}).</div>}
       {m.error && <ErrorBox error={m.error} />}
 

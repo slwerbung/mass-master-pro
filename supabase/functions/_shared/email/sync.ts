@@ -13,6 +13,8 @@ import type { ParsedAttachment, ParsedMail } from "./parse.ts";
 import type { AttachmentRef } from "./bigMail.ts";
 import type { Direction, FolderMap } from "./types.ts";
 
+type SyncKey = "inbox" | "sent" | "junk";
+
 export const SYNC_LIMIT = 15;
 /** Nach dieser Zeit hoert ein Lauf auf; der Rest folgt im naechsten (Edge-Limit: 150 s). */
 export const SYNC_BUDGET_MS = 100_000;
@@ -27,6 +29,8 @@ export interface AccountRow {
   inbox_last_uid: number | null;
   sent_uidvalidity: string | null;
   sent_last_uid: number | null;
+  junk_uidvalidity?: string | null;
+  junk_last_uid?: number | null;
   backfill: number;
   /** Wo der letzte Lauf angefangen hat und wie oft schon ohne Fortschritt (siehe STUCK_*). */
   sync_stuck?: StuckMarker | null;
@@ -83,7 +87,12 @@ export interface MessageInsert {
   body_text: string;
   headers: Record<string, string>;
   has_attachments: boolean;
-  status: "neu" | "fehler";
+  status: "neu" | "fehler" | "erledigt";
+  /** Aus dem Spam-Ordner des Servers: wird nicht verarbeitet, bis jemand "Kein Spam" sagt. */
+  spam_suspect?: boolean;
+  /** Spam-Verdacht: nie pushen / nie unter "Zu entscheiden" vorlegen. */
+  pushed_at?: string | null;
+  decided_at?: string | null;
   error?: string | null;
   current_folder: string;
   /** UID im aktuellen Ordner – ohne sie kann der Assistent die Mail nicht verschieben/markieren */
@@ -103,6 +112,7 @@ export interface SyncStore {
   uploadAttachment(path: string, bytes: Uint8Array, mime: string): Promise<void>;
   saveCursor(accountId: string, patch: Partial<{
     inbox_uidvalidity: string; inbox_last_uid: number; sent_uidvalidity: string; sent_last_uid: number;
+    junk_uidvalidity: string; junk_last_uid: number;
   }>): Promise<void>;
   markStuck(accountId: string, marker: StuckMarker | null): Promise<void>;
 }
@@ -118,11 +128,14 @@ export interface SyncSummary { fetched: number; stored: number; duplicates: numb
 export async function syncAccount(acc: AccountRow, d: SyncDeps, limit = SYNC_LIMIT): Promise<SyncSummary> {
   const sum: SyncSummary = { fetched: 0, stored: 0, duplicates: 0, errors: 0, more: false, notes: [] };
   const fm = acc.folder_map || {};
-  const plan: { key: "inbox" | "sent"; folder: string; direction: Direction }[] = [
+  const plan: { key: SyncKey; folder: string; direction: Direction }[] = [
     { key: "inbox", folder: fm.inbox || "INBOX", direction: "in" },
   ];
   if (fm.sent) plan.push({ key: "sent", folder: fm.sent, direction: "out" });
   else sum.notes.push("Kein Gesendet-Ordner bekannt – ausgehende Mails werden nicht erfasst (Verbindung testen).");
+
+  // Spam-Ordner des Servers: nur lesen, Mails sind "Spam-Verdacht" (siehe storeOne).
+  if (fm.junk) plan.push({ key: "junk", folder: fm.junk, direction: "in" });
 
   let stuck = false;
   // finally laeuft bei normalen Fehlern (Netz, Server) – nur ein harter Abbruch laesst die Markierung stehen.
@@ -133,11 +146,11 @@ export async function syncAccount(acc: AccountRow, d: SyncDeps, limit = SYNC_LIM
   }
   return sum;
 
-  async function syncFolder(p: { key: "inbox" | "sent"; folder: string; direction: Direction }) {
+  async function syncFolder(p: { key: SyncKey; folder: string; direction: Direction }) {
     const room = limit - sum.fetched;
     if (room <= 0) { sum.more = true; return; }
-    const lastUid = p.key === "inbox" ? acc.inbox_last_uid : acc.sent_last_uid;
-    const validity = p.key === "inbox" ? acc.inbox_uidvalidity : acc.sent_uidvalidity;
+    const lastUid = acc[`${p.key}_last_uid`] ?? null;
+    const validity = acc[`${p.key}_uidvalidity`] ?? null;
     const key = `${p.folder}#${validity ?? "-"}#${lastUid ?? "-"}`;
     const tries = acc.sync_stuck?.key === key ? acc.sync_stuck.tries + 1 : 1;
     await d.store.markStuck(acc.id, { key, tries });
@@ -145,7 +158,7 @@ export async function syncAccount(acc: AccountRow, d: SyncDeps, limit = SYNC_LIM
     if (tries >= STUCK_SKIP && lastUid != null) {
       const res = await d.imap.fetchNew(p.folder, { lastUid, uidValidity: validity, limit: 1, backfill: acc.backfill, skipFirst: true });
       if (res.skipped != null && res.state.uidValidity === validity) {
-        await d.store.saveCursor(acc.id, p.key === "inbox" ? { inbox_last_uid: res.skipped } : { sent_last_uid: res.skipped });
+        await d.store.saveCursor(acc.id, { [`${p.key}_last_uid`]: res.skipped });
         sum.errors++;
         sum.notes.push(`Mail UID ${res.skipped} in ${p.folder} übersprungen – der Abruf ist daran ${tries - 1}× abgebrochen (im Mailprogramm ansehen)`);
         sum.more = true;
@@ -165,7 +178,7 @@ export async function syncAccount(acc: AccountRow, d: SyncDeps, limit = SYNC_LIM
     for (const raw of res.messages) {
       if (Date.now() - t0 > SYNC_BUDGET_MS) { sum.more = true; break; }
       try {
-        const r = await storeOne(acc, p.folder, p.direction, raw, res.state.uidValidity, d);
+        const r = await storeOne(acc, p.folder, p.direction, raw, res.state.uidValidity, d, p.key === "junk");
         if (r === "stored") sum.stored++; else sum.duplicates++;
       } catch (e) {
         // Eine kaputte Mail darf den Lauf nicht anhalten – sie wird als Fehler vermerkt.
@@ -174,14 +187,9 @@ export async function syncAccount(acc: AccountRow, d: SyncDeps, limit = SYNC_LIM
       }
       cursor = Math.max(cursor ?? 0, raw.uid);
       // Fortschritt sofort sichern: bricht der Lauf ab, geht nichts verloren.
-      await d.store.saveCursor(acc.id, p.key === "inbox"
-        ? { inbox_uidvalidity: res.state.uidValidity, inbox_last_uid: cursor }
-        : { sent_uidvalidity: res.state.uidValidity, sent_last_uid: cursor });
+      await d.store.saveCursor(acc.id, { [`${p.key}_uidvalidity`]: res.state.uidValidity, [`${p.key}_last_uid`]: cursor });
     }
-    const patch = p.key === "inbox"
-      ? { inbox_uidvalidity: res.state.uidValidity, ...(cursor != null ? { inbox_last_uid: cursor } : {}) }
-      : { sent_uidvalidity: res.state.uidValidity, ...(cursor != null ? { sent_last_uid: cursor } : {}) };
-    await d.store.saveCursor(acc.id, patch);
+    await d.store.saveCursor(acc.id, { [`${p.key}_uidvalidity`]: res.state.uidValidity, ...(cursor != null ? { [`${p.key}_last_uid`]: cursor } : {}) });
   }
 }
 
@@ -199,7 +207,7 @@ export async function importOne(acc: AccountRow, d: SyncDeps, key: "inbox" | "se
 }
 
 async function storeOne(
-  acc: AccountRow, folder: string, direction: Direction, raw: RawFetched, uidValidity: string, d: SyncDeps,
+  acc: AccountRow, folder: string, direction: Direction, raw: RawFetched, uidValidity: string, d: SyncDeps, spam = false,
 ): Promise<"stored" | "duplicate"> {
   const m = await d.parse(raw.source);
   const messageId = m.messageId ?? `<synthetic.${folder}.${uidValidity}.${raw.uid}@${acc.address}>`;
@@ -238,7 +246,9 @@ async function storeOne(
     body_text: m.body,
     headers: m.headers,
     has_attachments: m.attachments.length > 0 || !!raw.parts?.length,
-    status: "neu",
+    // Spam-Verdacht: nicht verarbeiten (status erledigt = nicht in der KI-Warteschlange), nicht pushen, nicht vorlegen.
+    status: spam ? "erledigt" : "neu",
+    ...(spam ? { spam_suspect: true, pushed_at: new Date().toISOString(), decided_at: new Date().toISOString() } : {}),
     current_folder: folder,
     current_uid: raw.uid,
   });

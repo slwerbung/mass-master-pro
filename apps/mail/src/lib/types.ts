@@ -26,6 +26,8 @@ export interface MessageRow {
   beleg_vendor: string | null;
   correction_note: string | null;
   trashed_at: string | null;
+  /** Der Server hat die Mail als Spam einsortiert; sie wird erst nach „Kein Spam“ verarbeitet */
+  spam_suspect?: boolean;
   /** Beantwortet (aus der Mail-App oder einem anderen Mailprogramm – erkannt an In-Reply-To) */
   answered_at: string | null;
   /** Vom Menschen weitergeleitet (nicht die Beleg-Weiterleitung an Lexware, die ist `forwarded_at`) */
@@ -44,7 +46,7 @@ export interface Account {
   smtp_port: number;
   username: string;
   has_password: boolean;
-  folder_map: { inbox?: string; sent?: string; drafts?: string; trash?: string; folders?: Record<string, string> };
+  folder_map: { inbox?: string; sent?: string; drafts?: string; trash?: string; junk?: string; folders?: Record<string, string> };
   signature: string;
   autopilot: Autopilot;
   shadow_mode: boolean;
